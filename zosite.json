@@ -1,0 +1,15 @@
+{
+  "name": "stitch-from-photo",
+  "local_port": 52964,
+  "entrypoint": "bun run dev",
+  "publish": {
+    "label": "stitch-from-photo",
+    "type": "http",
+    "entrypoint": "bun run prod",
+    "published_port": 57655,
+    "env": {
+      "NODE_ENV": "production",
+      "ZO_CLIENT_IDENTITY_TOKEN": "none"
+    }
+  }
+}

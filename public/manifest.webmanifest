@@ -1,0 +1,25 @@
+{
+  "name": "Stitchform — Photo to Crochet Chart",
+  "short_name": "Stitchform",
+  "description": "Turn a photo into a color crochet chart and row-by-row instructions.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f3ed",
+  "theme_color": "#354b3c",
+  "icons": [
+    {
+      "src": "/app-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
