@@ -1,7 +1,7 @@
 {
-  "name": "Stitchform — Photo to Crochet Chart",
+  "name": "Stitchform — Crochet & Knitting Charts",
   "short_name": "Stitchform",
-  "description": "Turn a photo into a color crochet chart and row-by-row instructions.",
+  "description": "Turn a photo into crochet or knitting charts, stitch diagrams, and row-by-row patterns.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

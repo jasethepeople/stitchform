@@ -2,24 +2,27 @@ This file provides guidance when working with code in this repository. The READM
 
 # Project Notes
 
-Stitchform turns a photo into a flat crochet colorwork chart and row-by-row color counts. The first version is a responsive, installable web app intended to work on desktop and mobile browsers, including iOS and Android. It is a charting aid—not an automatic amigurumi or shaped-garment pattern generator.
+Stitchform converts a photo into a flat crochet or knitting colorwork chart, a stitch-symbol diagram, and plain-language row instructions. It is a responsive, installable web app for desktop and mobile browsers, including iOS and Android. It is a charting aid—not an automatic amigurumi, garment-shaping, or three-dimensional pattern generator.
 
 ## Project behavior
 
-- Users can choose a photo or take one with a device camera; a sample flower is available on first load.
-- Image processing happens entirely in the browser. The source photo is not uploaded or saved by the app.
-- The source (up to 20 MB) is resized to a stitch grid while preserving its aspect ratio, then reduced to a limited RGB palette with a weighted median-cut quantizer. Charts are capped at 160 rows; unusually tall photos need cropping or a narrower chart.
-- Users can change chart width (16–96 stitches), palette size (2–8 colors), and horizontal mirroring. The chart and right-handed flat-row instructions update locally.
-- Row 1 is the bottom row and begins at the lower-right; subsequent rows alternate direction. The written pattern records color-block counts for every stitch in every row.
-- Users can download the written pattern as Markdown, copy the rows, or print/save the chart and instructions as PDF.
-- `public/manifest.webmanifest`, app icons, and `public/sw.js` make a published build installable as a PWA. The service worker is registered only in production; it caches the app shell and same-origin assets for offline use after a first visit.
+- Users can choose a saved photo, take one with a front or rear camera, or start with the built-in sample flower. Camera access is requested only after the user presses Start camera.
+- Photos are processed in the browser. The source image is never uploaded, stored by the app, or included in the downloaded package.
+- Users can rotate or mirror the image, choose a width of 4–300 stitches, and reduce it to up to 50 yarn colors. Height is derived from the image shape and is capped at 300 rows.
+- Both crafts use an adjustable gauge to preserve the photo's proportions and estimate finished size. Crochet defaults to 16 single-crochet stitches × 20 rows per 4 inches; knitting defaults to 18 stitches × 24 rows.
+- The chart is editable: users can recolor individual stitches, choose yarn shades, merge one color into another, and place or clear stitch marks. The stitch diagram overlays a standard single-crochet cross or knit symbol plus any extra marks.
+- Flat row directions alternate. Row 1 is at the bottom and begins at the lower-right; knitting reads front-facing rows right-to-left and back-facing rows left-to-right. A row tracker marks completed rows and follows the current row in the chart.
+- The full-package ZIP is built on the device and includes a color-chart PNG, tiled chart PDF, written-instructions Markdown and PDF, stitch-diagram PDF, and a README. Clipboard copy and browser printing are also available.
+- The `/scan` workflow captures or imports up to 8 printed pattern pages, runs English OCR locally, lets users correct each page, and exports an editable transcript plus printable PDFs and original scans. It preserves chart images but does not yet decode a chart grid into stitches.
+- The PWA manifest, icons, and service worker support installation and offline use after the first successful online visit. The app has no account, API, or photo-upload service.
 
 ## Technical notes and limits
 
-- Photo-to-stitch conversion and color quantization live in `src/lib/pattern.ts`; the interactive app is `src/pages/stitchform.tsx` and its custom responsive/print styling is in `src/styles.css`.
-- The output is an approximate pixel chart. Single-stitch color specks are merged into the nearest retained color to avoid extra yarn colors for isolated anti-aliasing noise. Original photo detail, RGB distance, yarn availability, display color, and stitch gauge can change the finished appearance. Clear subjects and limited backgrounds work best; swatching is recommended.
-- Color blocks are not a complete technique tutorial: yarn carrying, floats, and color-change methods depend on the crocheter's chosen flat colorwork method. The app does not infer stitch gauge or construct 3D amigurumi shaping from a single image.
-- Keep all image handling client-side unless the product scope explicitly changes; privacy is a core user-facing promise.
+- Image handling is in `src/pages/stitchform.tsx`; scan capture and OCR review are in `src/pages/scan-pattern.tsx`; scan cleanup, row detection, and scan ZIP/PDF output are in `src/lib/scanned-pattern.ts`. Chart math and editing helpers are in `src/lib/pattern.ts`; canvas charts are drawn in `src/lib/pattern-renderer.ts`; camera permissions are handled by `src/lib/camera.ts` and `src/components/camera-dialog.tsx`; chart ZIP/PDF generation is in `src/lib/pattern-package.ts`.
+- Photo-to-stitch conversion is an approximation. A 50-color limit, image resolution, background clutter, lighting, and yarn availability affect the result; isolated one-stitch color specks are merged into the nearest retained shade. Review and edit the chart and swatch before committing to a project.
+- Written rows describe flat, right-handed crochet or flat stockinette knitting. The app does not infer shaping, decreases, increases, circular knitting, yarn brand matches, or a user's actual gauge. Color-carrying methods differ by project and are not prescribed.
+- Printed-pattern OCR currently reads English text, not symbols inside a grid chart. OCR confidence is only a hint; compare every abbreviation, symbol, and stitch count with the photographed page. Local worker/model assets are bundled in `public/ocr/`, and the language data is cached on-device after first use.
+- Keep all photo processing and generated files on-device. Do not add uploads, storage, analytics, accounts, or remote image services without an explicit product decision.
 
 
 ---
@@ -37,22 +40,52 @@ This is a **Zo Site** - a web application running on a user's Zo computer that c
 
 ```
 .
-├── server.ts              # Main server (Hono + Vite middleware)
-├── index.html             # HTML entry point for React
-├── vite.config.ts         # Vite configuration
-├── package.json           # Dependencies and scripts
-├── zosite.json            # Zo deployment config (ports, env vars)
-├── public/                # Static assets (images, fonts, favicon)
-│   ├── favicon.svg        # Site favicon (replace with your own)
-│   └── images/
-│       └── pegasus.png    # Example image (loaded via <img src="/images/pegasus.png">)
-├── backend-lib/
-│   └── zo-api.ts         # Helper for calling Zo API
+├── server.ts
+├── index.html
+├── vite.config.ts
+├── package.json
+├── bun.lock
+├── zosite.json
+├── README.md
+├── RETURN.md
+├── public/
+│   ├── app-icon.svg
+│   ├── app-icon-192.png
+│   ├── app-icon-512.png
+│   ├── scan-sample.jpg
+│   ├── manifest.webmanifest
+│   ├── sw.js
+│   └── ocr/
+│       ├── worker.min.js
+│       ├── tesseract-core-lstm.wasm.js
+│       ├── tesseract-core-simd-lstm.wasm.js
+│       ├── tesseract-core-relaxedsimd-lstm.wasm.js
+
+│       ├── eng.traineddata.gz
+│       └── OCR license and dependency attribution files
 └── src/
-    ├── main.tsx          # React entry point
-    ├── App.tsx           # Router setup
-    ├── styles.css        # Global styles
-    └── pages/            # Page components
+    ├── App.tsx
+    ├── main.tsx
+    ├── styles.css
+    ├── components/
+    │   ├── camera-dialog.tsx
+    │   └── chart-canvas.tsx
+    ├── lib/
+    │   ├── camera.ts
+    │   ├── camera.test.ts
+    │   ├── pattern.ts
+    │   ├── pattern.test.ts
+    │   ├── pattern-history.ts
+    │   ├── pattern-history.test.ts
+    │   ├── pattern-renderer.ts
+    │   ├── pattern-package.ts
+    │   ├── photo-processing.ts
+    │   ├── photo-processing.test.ts
+    │   ├── scanned-pattern.ts
+    │   └── scanned-pattern.test.ts
+    └── pages/
+        ├── stitchform.tsx
+        └── scan-pattern.tsx
 ```
 
 ### Development vs Production
@@ -73,6 +106,18 @@ This is a **Zo Site** - a web application running on a user's Zo computer that c
 - **Environment**: Site is published and accessible to anyone on the internet at a public URL
 
 NEVER use the scripts `bun run dev` or `bun run prod`. The Zo system handles running the site in the correct mode based on context. All process management of the server is handled by Zo. Never restart or stop the server manually.
+
+## Checks
+
+Run the project checks from the site directory:
+
+```bash
+bun run test
+bun run typecheck
+bun run build
+```
+
+`bun run test` covers photo conversion and tuning, gauge math, color edits, symbol marks, pattern wording, OCR text cleanup and row detection, and camera helpers. A production-build browser check also verified local OCR, offline rescanning, mobile layout, and both export packages. The Zo system manages the running site; do not start, stop, or restart its server manually.
 
 ## Viewing, Verification, and Debugging (agent-browser)
 

@@ -1,5 +1,23 @@
+export type Craft = "crochet" | "knitting";
+
+export type StitchSymbol = "dot" | "circle" | "triangle" | "diamond" | "plus" | "cross" | "square" | "dash";
+
+export type SymbolOption = { id: StitchSymbol; glyph: string; name: string };
+
+export const STITCH_SYMBOLS: SymbolOption[] = [
+  { id: "dot", glyph: "•", name: "Dot" },
+  { id: "circle", glyph: "○", name: "Circle" },
+  { id: "triangle", glyph: "△", name: "Triangle" },
+  { id: "diamond", glyph: "◇", name: "Diamond" },
+  { id: "plus", glyph: "+", name: "Plus" },
+  { id: "cross", glyph: "×", name: "Cross" },
+  { id: "square", glyph: "□", name: "Square" },
+  { id: "dash", glyph: "—", name: "Dash" },
+];
+
 export type YarnColor = {
   label: string;
+  yarnName?: string;
   hex: string;
   stitches: number;
 };
@@ -9,46 +27,89 @@ export type CrochetPattern = {
   height: number;
   grid: number[][];
   palette: YarnColor[];
+  symbols: (StitchSymbol | null)[][];
 };
 
 export type PatternRun = {
   colorIndex: number;
   label: string;
+  yarnName?: string;
   hex: string;
   stitches: number;
 };
 
+export type StitchMark = {
+  position: number;
+  symbol: StitchSymbol;
+  glyph: string;
+  name: string;
+  colorLabel: string;
+};
+
 export type WrittenRow = {
   row: number;
-  side: "RS" | "WS";
+  side: "right side" | "wrong side";
   direction: "right to left" | "left to right";
   runs: PatternRun[];
+  marks: StitchMark[];
+  totalStitches: number;
+};
+
+export type PatternOptions = {
+  mirrored?: boolean;
+  rotation?: number;
+  stitchesPerFourInches?: number;
+  rowsPerFourInches?: number;
+};
+
+export type PatternWorkload = {
+  colorChanges: number;
+  singleStitchRuns: number;
+  busiestRowChanges: number;
 };
 
 type ColorSample = { r: number; g: number; b: number; count: number };
 type ColorBox = ColorSample[];
 
-const labels = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const MAX_COLORS = 50;
+const MAX_CHART_SIDE = 300;
+
+export function defaultGauge(craft: Craft) {
+  return craft === "crochet"
+    ? { stitchesPerFourInches: 16, rowsPerFourInches: 20 }
+    : { stitchesPerFourInches: 18, rowsPerFourInches: 24 };
+}
+
+function clampGauge(value: number | undefined, fallback: number) {
+  return Math.max(4, Math.min(100, Number.isFinite(value) ? Number(value) : fallback));
+}
+
+export function approximateSizeInches(width: number, height: number, stitchesPerFourInches: number, rowsPerFourInches: number) {
+  return {
+    width: (width / clampGauge(stitchesPerFourInches, 16)) * 4,
+    height: (height / clampGauge(rowsPerFourInches, 20)) * 4,
+  };
+}
 
 function getChannelRange(box: ColorBox) {
   const mins = [255, 255, 255];
   const maxes = [0, 0, 0];
   for (const color of box) {
     const values = [color.r, color.g, color.b];
-    for (let i = 0; i < 3; i += 1) {
-      mins[i] = Math.min(mins[i], values[i]);
-      maxes[i] = Math.max(maxes[i], values[i]);
+    for (let index = 0; index < 3; index += 1) {
+      mins[index] = Math.min(mins[index], values[index]);
+      maxes[index] = Math.max(maxes[index], values[index]);
     }
   }
   const ranges = maxes.map((value, index) => value - mins[index]);
   const channel = ranges.indexOf(Math.max(...ranges));
   const weight = box.reduce((sum, color) => sum + color.count, 0);
-  return { channel, score: ranges[channel] * Math.log2(weight + 1), weight };
+  return { channel, score: ranges[channel] * Math.log2(weight + 1) };
 }
 
 function splitColorBox(box: ColorBox, channel: number) {
-  const values: ("r" | "g" | "b")[] = ["r", "g", "b"];
-  const key = values[channel];
+  const keys: ("r" | "g" | "b")[] = ["r", "g", "b"];
+  const key = keys[channel];
   const sorted = [...box].sort((a, b) => a[key] - b[key]);
   const halfway = sorted.reduce((sum, color) => sum + color.count, 0) / 2;
   let weight = 0;
@@ -77,17 +138,57 @@ function toHex(color: ColorSample) {
   return `#${[color.r, color.g, color.b].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
 
+function colorLabel(index: number) {
+  let value = index + 1;
+  let label = "";
+  while (value > 0) {
+    value -= 1;
+    label = String.fromCharCode(65 + (value % 26)) + label;
+    value = Math.floor(value / 26);
+  }
+  return label;
+}
+
+export function getChartDimensions(
+  imageWidth: number,
+  imageHeight: number,
+  requestedWidth: number,
+  craft: Craft,
+  stitchesPerFourInches?: number,
+  rowsPerFourInches?: number,
+  rotation = 0,
+) {
+  if (!Number.isFinite(imageWidth) || !Number.isFinite(imageHeight) || imageWidth < 1 || imageHeight < 1) throw new Error("The image has no usable size.");
+  const width = Math.max(1, Math.min(MAX_CHART_SIDE, Math.round(Number.isFinite(requestedWidth) ? requestedWidth : 36)));
+  const quarterTurns = Math.abs(Math.round(rotation / 90)) % 2;
+  const sourceWidth = quarterTurns ? imageHeight : imageWidth;
+  const sourceHeight = quarterTurns ? imageWidth : imageHeight;
+  const imageAspect = sourceWidth / sourceHeight;
+  const gauge = defaultGauge(craft);
+  const stitches = clampGauge(stitchesPerFourInches, gauge.stitchesPerFourInches);
+  const rows = clampGauge(rowsPerFourInches, gauge.rowsPerFourInches);
+  const stitchRatio = rows / stitches;
+  const height = Math.max(1, Math.round((width * stitchRatio) / imageAspect));
+  return { width, height, withinLimit: height <= MAX_CHART_SIDE };
+}
+
 export function quantizeRgba(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
   requestedColors: number,
 ): CrochetPattern {
-  if (width < 1 || height < 1 || rgba.length !== width * height * 4) {
-    throw new Error("Image pixels do not match the requested chart size.");
+  if (
+    width < 1 ||
+    height < 1 ||
+    width > MAX_CHART_SIDE ||
+    height > MAX_CHART_SIDE ||
+    rgba.length !== width * height * 4
+  ) {
+    throw new Error("Image pixels do not match a chart up to 300 stitches wide and 300 rows tall.");
   }
 
-  const colorLimit = Math.max(2, Math.min(12, Math.round(requestedColors)));
+  const colorLimit = Math.max(2, Math.min(MAX_COLORS, Math.round(requestedColors)));
   const histogram = new Map<number, ColorSample>();
   for (let offset = 0; offset < rgba.length; offset += 4) {
     const r = rgba[offset];
@@ -187,10 +288,11 @@ export function quantizeRgba(
     height,
     grid,
     palette: paletteEntries.map((entry, index) => ({
-      label: labels[index] ?? `C${index + 1}`,
+      label: colorLabel(index),
       hex: toHex(entry.color),
       stitches: paletteCounts[index],
     })),
+    symbols: Array.from({ length: height }, () => Array.from({ length: width }, () => null)),
   };
 }
 
@@ -198,59 +300,265 @@ export function mirrorPattern(pattern: CrochetPattern): CrochetPattern {
   return {
     ...pattern,
     grid: pattern.grid.map((row) => [...row].reverse()),
+    symbols: pattern.symbols.map((row) => [...row].reverse()),
   };
+}
+
+export function recalculateColorCounts(pattern: CrochetPattern): CrochetPattern {
+  const counts = pattern.palette.map(() => 0);
+  for (const row of pattern.grid) {
+    for (const colorIndex of row) counts[colorIndex] += 1;
+  }
+  return {
+    ...pattern,
+    palette: pattern.palette.map((color, index) => ({ ...color, stitches: counts[index] ?? 0 })),
+  };
+}
+
+
+
+function colorRuns(row: number[]) {
+  const runs: { start: number; end: number; color: number }[] = [];
+  if (!row.length) return runs;
+  let start = 0;
+  for (let index = 1; index <= row.length; index += 1) {
+    if (index === row.length || row[index] !== row[start]) {
+      runs.push({ start, end: index - 1, color: row[start] });
+      start = index;
+    }
+  }
+  return runs;
+}
+
+function rgbFromHex(hex: string) {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function colorDistance(first: YarnColor, second: YarnColor) {
+  const a = rgbFromHex(first.hex);
+  const b = rgbFromHex(second.hex);
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+export function analyzePattern(pattern: CrochetPattern): PatternWorkload {
+  let colorChanges = 0;
+  let singleStitchRuns = 0;
+  let busiestRowChanges = 0;
+  for (const row of pattern.grid) {
+    const runs = colorRuns(row);
+    const rowChanges = Math.max(0, runs.length - 1);
+    colorChanges += rowChanges;
+    singleStitchRuns += runs.filter((run) => run.end === run.start).length;
+    busiestRowChanges = Math.max(busiestRowChanges, rowChanges);
+  }
+  return { colorChanges, singleStitchRuns, busiestRowChanges };
+}
+
+export function simplifySingleStitchRuns(pattern: CrochetPattern): CrochetPattern {
+  const grid = pattern.grid.map((row) => [...row]);
+  let changed = false;
+  for (const row of grid) {
+    for (let pass = 0; pass < row.length; pass += 1) {
+      const runs = colorRuns(row);
+      const runIndex = runs.findIndex((run) => run.end === run.start);
+      if (runIndex < 0 || runs.length < 2) break;
+      const run = runs[runIndex];
+      const left = runs[runIndex - 1];
+      const right = runs[runIndex + 1];
+      let targetColor: number;
+      if (!left) targetColor = right.color;
+      else if (!right) targetColor = left.color;
+      else if (left.color === right.color) targetColor = left.color;
+      else {
+        const leftDistance = colorDistance(pattern.palette[run.color], pattern.palette[left.color]);
+        const rightDistance = colorDistance(pattern.palette[run.color], pattern.palette[right.color]);
+        if (leftDistance !== rightDistance) targetColor = leftDistance < rightDistance ? left.color : right.color;
+        else if (left.end - left.start !== right.end - right.start) targetColor = left.end - left.start > right.end - right.start ? left.color : right.color;
+        else targetColor = pattern.palette[left.color].stitches >= pattern.palette[right.color].stitches ? left.color : right.color;
+      }
+      row[run.start] = targetColor;
+      changed = true;
+    }
+  }
+  if (!changed) return pattern;
+  const usedColors = [...new Set(grid.flat())].sort((a, b) => a - b);
+  const remap = new Map(usedColors.map((oldIndex, newIndex) => [oldIndex, newIndex]));
+  const nextGrid = grid.map((row) => row.map((oldIndex) => remap.get(oldIndex) ?? 0));
+  const palette = usedColors.map((oldIndex, index) => ({
+    ...pattern.palette[oldIndex],
+    label: colorLabel(index),
+    stitches: 0,
+  }));
+  return recalculateColorCounts({ ...pattern, grid: nextGrid, palette });
+}
+
+export function setStitchColor(pattern: CrochetPattern, x: number, y: number, colorIndex: number): CrochetPattern {
+  if (
+    !Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(colorIndex) ||
+    x < 0 || y < 0 || x >= pattern.width || y >= pattern.height ||
+    colorIndex < 0 || colorIndex >= pattern.palette.length
+  ) return pattern;
+  if (pattern.grid[y][x] === colorIndex) return pattern;
+  const grid = pattern.grid.map((row, rowIndex) =>
+    rowIndex === y ? row.map((color, columnIndex) => columnIndex === x ? colorIndex : color) : row,
+  );
+  return recalculateColorCounts({ ...pattern, grid });
+}
+
+export function setPaletteColor(pattern: CrochetPattern, colorIndex: number, hex: string): CrochetPattern {
+  if (!pattern.palette[colorIndex] || !/^#[0-9a-f]{6}$/i.test(hex)) return pattern;
+  return {
+    ...pattern,
+    palette: pattern.palette.map((color, index) => index === colorIndex ? { ...color, hex } : color),
+  };
+}
+
+export function setPaletteYarnName(pattern: CrochetPattern, colorIndex: number, name: string): CrochetPattern {
+  const color = pattern.palette[colorIndex];
+  if (!color) return pattern;
+  const yarnName = name.trim().slice(0, 36) || undefined;
+  if (color.yarnName === yarnName) return pattern;
+  return {
+    ...pattern,
+    palette: pattern.palette.map((entry, index) => index === colorIndex ? { ...entry, yarnName } : entry),
+  };
+}
+
+export function replacePatternColor(pattern: CrochetPattern, fromIndex: number, toIndex: number): CrochetPattern {
+  if (fromIndex === toIndex || !pattern.palette[fromIndex] || !pattern.palette[toIndex]) return pattern;
+  const replaced = pattern.grid.map((row) => row.map((colorIndex) => colorIndex === fromIndex ? toIndex : colorIndex));
+  const usedIndexes = [...new Set(replaced.flat())].sort((a, b) => a - b);
+  const nextIndex = new Map(usedIndexes.map((oldIndex, newIndex) => [oldIndex, newIndex]));
+  const palette = usedIndexes.map((oldIndex, index) => ({
+    ...pattern.palette[oldIndex],
+    label: colorLabel(index),
+    stitches: 0,
+  }));
+  const grid = replaced.map((row) => row.map((oldIndex) => nextIndex.get(oldIndex) ?? 0));
+  return recalculateColorCounts({ ...pattern, grid, palette });
+}
+
+export function setStitchSymbol(
+  pattern: CrochetPattern,
+  x: number,
+  y: number,
+  symbol: StitchSymbol | null,
+): CrochetPattern {
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= pattern.width || y >= pattern.height) return pattern;
+  if (pattern.symbols[y][x] === symbol) return pattern;
+  const symbols = pattern.symbols.map((row, rowIndex) =>
+    rowIndex === y ? row.map((value, columnIndex) => columnIndex === x ? symbol : value) : row,
+  );
+  return { ...pattern, symbols };
 }
 
 export function getWrittenRows(pattern: CrochetPattern): WrittenRow[] {
   const rows: WrittenRow[] = [];
   for (let rowIndex = 0; rowIndex < pattern.height; rowIndex += 1) {
-    const chartRow = pattern.grid[pattern.height - rowIndex - 1];
+    const gridY = pattern.height - rowIndex - 1;
+    const chartRow = pattern.grid[gridY];
     const direction = rowIndex % 2 === 0 ? "right to left" : "left to right";
-    const workedRow = direction === "right to left" ? [...chartRow].reverse() : chartRow;
+    const stitchColumns = Array.from({ length: pattern.width }, (_, index) =>
+      direction === "right to left" ? pattern.width - index - 1 : index,
+    );
+    const workedRow = stitchColumns.map((column) => chartRow[column]);
     const runs: PatternRun[] = [];
     for (const colorIndex of workedRow) {
       const lastRun = runs[runs.length - 1];
       if (lastRun?.colorIndex === colorIndex) lastRun.stitches += 1;
       else {
         const color = pattern.palette[colorIndex];
-        runs.push({ colorIndex, label: color.label, hex: color.hex, stitches: 1 });
+        runs.push({ colorIndex, label: color.label, yarnName: color.yarnName, hex: color.hex, stitches: 1 });
       }
     }
+    const marks = stitchColumns.flatMap((column, index) => {
+      const symbol = pattern.symbols[gridY]?.[column];
+      if (!symbol) return [];
+      const option = STITCH_SYMBOLS.find((entry) => entry.id === symbol);
+      return option ? [{ position: index + 1, symbol, glyph: option.glyph, name: option.name, colorLabel: pattern.palette[chartRow[column]].label }] : [];
+    });
     rows.push({
       row: rowIndex + 1,
-      side: rowIndex % 2 === 0 ? "RS" : "WS",
+      side: rowIndex % 2 === 0 ? "right side" : "wrong side",
       direction,
       runs,
+      marks,
+      totalStitches: pattern.width,
     });
   }
   return rows;
 }
 
-export function formatPatternText(pattern: CrochetPattern, mirrored: boolean) {
-  const rows = getWrittenRows(pattern);
-  const palette = pattern.palette
-    .map((color) => `${color.label}: ${color.hex.toUpperCase()} · ${color.stitches.toLocaleString()} stitches`)
+export function describeRow(row: WrittenRow, craft: Craft) {
+  const sections = row.runs.map((run) => {
+    const count = `${run.stitches} ${run.stitches === 1 ? "stitch" : "stitches"}`;
+    const yarn = `Color ${run.label}${run.yarnName ? ` (${run.yarnName})` : ""}`;
+    if (craft === "knitting") return `${row.side === "right side" ? "knit" : "purl"} ${count} in ${yarn}`;
+    return `make ${count === "1 stitch" ? "one single crochet stitch" : `${run.stitches} single crochet stitches`} in ${yarn}`;
+  });
+  const marks = row.marks.length
+    ? ` Marks: ${row.marks.map((mark) => `place a ${mark.name.toLowerCase()} over stitch ${mark.position} in Color ${mark.colorLabel}`).join("; ")}.`
+    : "";
+  return `Row ${row.row}, ${row.side}, from ${row.direction}: ${sections.join(", then ")}. Total: ${row.totalStitches} ${row.totalStitches === 1 ? "stitch" : "stitches"}.${marks}`;
+}
+
+export function formatPatternText(pattern: CrochetPattern, craft: Craft, options: PatternOptions = {}) {
+  const colors = pattern.palette
+    .map((color) => `- Color ${color.label}${color.yarnName ? ` (${color.yarnName})` : ""}: ${color.hex.toUpperCase()}, ${color.stitches.toLocaleString()} ${color.stitches === 1 ? "stitch" : "stitches"}`)
     .join("\n");
-  const instructions = rows
-    .map((row) => {
-      const runs = row.runs.map((run) => `${run.stitches} ${run.label}`).join(", ");
-      return `Row ${row.row} (${row.side}, ${row.direction}): ${runs} — ${pattern.width} sts`;
+  const usedSymbols = [...new Set(pattern.symbols.flat().filter((symbol): symbol is StitchSymbol => Boolean(symbol)))];
+  const symbolLines = usedSymbols
+    .map((symbol) => {
+      const option = STITCH_SYMBOLS.find((entry) => entry.id === symbol);
+      return `- ${option?.glyph ?? "?"}: ${option?.name ?? symbol}`;
     })
     .join("\n");
+  const workload = analyzePattern(pattern);
+  const gaugeDefaults = defaultGauge(craft);
+  const stitchGauge = clampGauge(options.stitchesPerFourInches, gaugeDefaults.stitchesPerFourInches);
+  const rowGauge = clampGauge(options.rowsPerFourInches, gaugeDefaults.rowsPerFourInches);
+  const estimatedSize = approximateSizeInches(pattern.width, pattern.height, stitchGauge, rowGauge);
+  const details = [
+    `Chart size: ${pattern.width} stitches wide by ${pattern.height} rows.`,
+    `Craft: ${craft === "crochet" ? "crochet" : "knitting"}.`,
+    `Colors: ${pattern.palette.length}.`,
+    `Color changes across rows: ${workload.colorChanges}.`,
+    `Single-stitch color runs to review: ${workload.singleStitchRuns}.`,
+    `Gauge: ${stitchGauge} stitches and ${rowGauge} rows per 4 inches. Estimated finished size: ${estimatedSize.width.toFixed(1)} × ${estimatedSize.height.toFixed(1)} inches; confirm with a swatch.`,
+    options.mirrored ? "The chart has been mirrored left to right." : "",
+    options.rotation ? `The source photo was rotated ${options.rotation} degrees clockwise before charting.` : "",
+  ].filter(Boolean);
+  const craftNotes = craft === "crochet"
+    ? [
+      "Work from the bottom of the chart to the top. Row 1 starts at the lower-right corner. Turn the work after every row.",
+      "The right side means the front of your work; the wrong side means the back.",
+      "Each square is one single crochet stitch. To make one, insert the hook into the next stitch, wrap the yarn around the hook, pull up a loop, wrap the yarn again, and pull through both loops.",
+      "Each number tells you how many stitches in a row use one color. Change yarn at each color change. Carry unused yarn or cut it using the method you prefer.",
+    ]
+    : [
+      "Work flat rows from the bottom of the chart to the top. The right side means the front; the wrong side means the back. Turn the work after every row.",
+      "On right-side rows, knit each stitch. On wrong-side rows, purl each stitch. The row tells you how many stitches to make in each color.",
+      "To knit, insert the right needle into the next stitch from front to back, wrap the yarn around it, and pull a loop through. To purl, keep the yarn in front, insert the needle from right to left, wrap the yarn, and pull a loop through.",
+      `The chart uses ${options.stitchesPerFourInches ?? 18} stitches and ${options.rowsPerFourInches ?? 24} rows per 4 inches to shape its boxes. Your actual size depends on your yarn and tension.`,
+    ];
 
   return [
-    "# Stitchform crochet chart",
-    `${pattern.width} stitches wide × ${pattern.height} rows · ${pattern.palette.length} colors${mirrored ? " · mirrored" : ""}`,
+    `# Stitchform ${craft === "crochet" ? "crochet" : "knitting"} pattern`,
+    "",
+    ...details,
     "",
     "## Color key",
-    palette,
+    colors,
+    ...(symbolLines ? ["", "## Extra stitch marks", ...symbolLines] : []),
     "",
-    "## Row instructions",
-    "Flat rows, right-handed direction: Row 1 starts at the lower-right; turn after each row.",
-    "Stitch counts describe color blocks. Yarn carrying and color changes depend on your chosen technique.",
+    "## How to work this pattern",
+    ...craftNotes,
     "",
-    instructions,
+    "## Row-by-row instructions",
+    ...getWrittenRows(pattern).map((row) => describeRow(row, craft)),
     "",
-    "Swatch first; stitch gauge, yarn, lighting, and display colors affect the finished result.",
+    "Swatch first. Yarn shades, lighting, and stitch tension can change the finished look.",
+    "",
   ].join("\n");
 }
