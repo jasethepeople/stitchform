@@ -412,6 +412,8 @@ body {
 .craft-switch { margin: 3px 0 16px; padding: 3px; border: 1px solid #e7e8df; border-radius: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: #f7f6f1; }
 .craft-option { min-height: 35px; border: 0; border-radius: 7px; color: #738071; background: transparent; font-size: 11px; font-weight: 650; }
 .craft-option.selected { color: #34493a; background: #fffefa; box-shadow: 0 1px 4px rgb(36 47 37 / 10%); }
+.stitch-choice { margin: 0 0 16px; }
+.stitch-select { width: 100%; min-height: 36px; margin-top: 7px; border: 1px solid #dfe2d8; border-radius: 8px; padding: 0 26px 0 9px; color: #405247; background: #fffefa; font: inherit; font-size: 12px; }
 .range-caption { margin-top: 1px; display: flex; justify-content: space-between; color: #949b91; font-size: 9px; }
 .color-limit-label { margin-top: 17px; }
 .gauge-controls { margin: 16px 0 4px; padding: 11px; border: 1px solid #ece9e1; border-radius: 10px; background: #fbfaf6; }

@@ -1,8 +1,10 @@
 import {
   defaultGauge,
+  CROCHET_STITCHES,
   STITCH_SYMBOLS,
   type Craft,
   type CrochetPattern,
+  type CrochetStitch,
   type StitchSymbol,
 } from "./pattern";
 
@@ -91,17 +93,93 @@ function drawSymbol(
   context.restore();
 }
 
-function drawBaseStitch(context: CanvasRenderingContext2D, craft: Craft, x: number, y: number, width: number, height: number, ink: string) {
+function drawCrochetStitch(
+  context: CanvasRenderingContext2D,
+  stitch: CrochetStitch,
+  centerX: number,
+  centerY: number,
+  size: number,
+  ink: string,
+) {
+  const half = size / 2;
+  context.save();
+  context.strokeStyle = ink;
+  context.fillStyle = ink;
+  context.lineWidth = Math.max(0.65, size * 0.16);
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.beginPath();
+
+  if (stitch === "single") {
+    // Standard single-crochet cross.
+    context.moveTo(centerX - half * 0.58, centerY - half * 0.58);
+    context.lineTo(centerX + half * 0.58, centerY + half * 0.58);
+    context.moveTo(centerX + half * 0.58, centerY - half * 0.58);
+    context.lineTo(centerX - half * 0.58, centerY + half * 0.58);
+    context.stroke();
+  } else {
+    // T-shaped stem with slashes for hdc / dc / tr / dtr.
+    const stemTop = centerY - half * 0.8;
+    const stemBottom = centerY + half * 0.8;
+    const barY = stemTop;
+    const barHalf = half * 0.65;
+
+    context.moveTo(centerX, stemTop);
+    context.lineTo(centerX, stemBottom);
+    context.moveTo(centerX - barHalf, barY);
+    context.lineTo(centerX + barHalf, barY);
+    context.stroke();
+
+    const slashCount =
+      stitch === "halfDouble"
+        ? 1
+        : stitch === "double"
+          ? 2
+          : stitch === "treble"
+            ? 3
+            : 4; // doubleTreble
+
+    const slashSpacing = (stemBottom - stemTop) / (slashCount + 1);
+    context.beginPath();
+    for (let i = 1; i <= slashCount; i++) {
+      const y = stemTop + slashSpacing * i;
+      const xOffset = half * 0.35;
+      context.moveTo(centerX - xOffset, y - xOffset);
+      context.lineTo(centerX + xOffset, y + xOffset);
+    }
+    context.stroke();
+  }
+
+  context.restore();
+}
+
+function drawBaseStitch(
+  context: CanvasRenderingContext2D,
+  craft: Craft,
+  crochetStitch: CrochetStitch,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  ink: string,
+) {
   const size = Math.min(width, height) * 0.72;
   const centerX = x + width / 2;
   const centerY = y + height / 2;
+
   if (craft === "crochet") {
-    drawSymbol(context, "cross", centerX, centerY, size, ink);
+    drawCrochetStitch(context, crochetStitch, centerX, centerY, size, ink);
   } else {
+    // Knit square.
     context.save();
     context.strokeStyle = ink;
     context.lineWidth = Math.max(0.55, size * 0.12);
-    context.strokeRect(centerX - size * 0.21, centerY - size * 0.27, size * 0.42, size * 0.54);
+    context.strokeRect(
+      centerX - size * 0.21,
+      centerY - size * 0.27,
+      size * 0.42,
+      size * 0.54,
+    );
     context.restore();
   }
 }
@@ -124,7 +202,12 @@ export function drawPatternCanvas(
   const chartTop = TOP_GUTTER;
   const legendLeft = chartLeft + chartWidth + 24;
   const usedSymbols = [...new Set(pattern.symbols.flat().filter((value): value is StitchSymbol => Boolean(value)))];
-  const legendHeight = 48 + pattern.palette.length * 18 + usedSymbols.length * 15 + (options.craft === "knitting" ? 16 : 0);
+  const legendHeight =
+    48 +
+    pattern.palette.length * 18 +
+    usedSymbols.length * 15 +
+    (options.craft === "knitting" ? 16 : 0) +
+    (options.craft === "crochet" ? 20 : 0);
   const legendBottom = chartTop + legendHeight;
   const canvasWidth = Math.ceil(chartLeft + chartWidth + (legendWidth ? legendWidth + padding : padding));
   const canvasHeight = Math.ceil(Math.max(chartTop + chartHeight + padding, options.includeLegend ? legendBottom + padding : 0));
@@ -169,7 +252,17 @@ export function drawPatternCanvas(
       const ink = contrastInk(color.hex);
 
       if (symbol) drawSymbol(context, symbol, x + cellWidth / 2, y + cellHeight / 2, Math.min(cellWidth, cellHeight) * 0.72, ink);
-      else if (options.view === "diagram") drawBaseStitch(context, options.craft, x, y, cellWidth, cellHeight, ink);
+      else if (options.view === "diagram")
+        drawBaseStitch(
+          context,
+          options.craft,
+          pattern.crochetStitch,
+          x,
+          y,
+          cellWidth,
+          cellHeight,
+          ink,
+        );
 
       context.strokeStyle = "rgba(53, 63, 53, 0.42)";
       context.lineWidth = 0.42;
@@ -219,10 +312,29 @@ export function drawPatternCanvas(
     context.fillText("Stitch key", legendLeft, keyY);
     keyY += 17;
     context.font = "9px Arial, sans-serif";
-    const baseLabel = options.craft === "crochet" ? "×  Single crochet" : "□  Knit on the front";
-    context.fillText(baseLabel, legendLeft, keyY);
-    keyY += 16;
-    if (options.craft === "knitting") {
+    if (options.craft === "crochet") {
+      const stitchOption = CROCHET_STITCHES.find(
+        (s) => s.id === pattern.crochetStitch,
+      );
+      if (stitchOption) {
+        drawCrochetStitch(
+          context,
+          pattern.crochetStitch,
+          legendLeft + 6,
+          keyY + 6,
+          12,
+          "#27352e",
+        );
+        context.fillText(
+          `${stitchOption.name} (${stitchOption.abbreviation})`,
+          legendLeft + 18,
+          keyY + 6,
+        );
+        keyY += 16;
+      }
+    } else {
+      context.fillText("□ Knit on the front", legendLeft, keyY);
+      keyY += 16;
       context.fillText("Purl on the back", legendLeft, keyY);
       keyY += 16;
     }

@@ -2,6 +2,27 @@ export type Craft = "crochet" | "knitting";
 
 export type StitchSymbol = "dot" | "circle" | "triangle" | "diamond" | "plus" | "cross" | "square" | "dash";
 
+export type CrochetStitch =
+  | "single"
+  | "halfDouble"
+  | "double"
+  | "treble"
+  | "doubleTreble";
+
+export type CrochetStitchOption = {
+  id: CrochetStitch;
+  name: string;
+  abbreviation: string;
+};
+
+export const CROCHET_STITCHES: CrochetStitchOption[] = [
+  { id: "single", name: "Single crochet", abbreviation: "sc" },
+  { id: "halfDouble", name: "Half double crochet", abbreviation: "hdc" },
+  { id: "double", name: "Double crochet", abbreviation: "dc" },
+  { id: "treble", name: "Treble crochet", abbreviation: "tr" },
+  { id: "doubleTreble", name: "Double treble crochet", abbreviation: "dtr" },
+];
+
 export type SymbolOption = { id: StitchSymbol; glyph: string; name: string };
 
 export const STITCH_SYMBOLS: SymbolOption[] = [
@@ -28,6 +49,7 @@ export type CrochetPattern = {
   grid: number[][];
   palette: YarnColor[];
   symbols: (StitchSymbol | null)[][];
+  crochetStitch: CrochetStitch;
 };
 
 export type PatternRun = {
@@ -293,6 +315,7 @@ export function quantizeRgba(
       stitches: paletteCounts[index],
     })),
     symbols: Array.from({ length: height }, () => Array.from({ length: width }, () => null)),
+    crochetStitch: "single",
   };
 }
 
@@ -453,6 +476,14 @@ export function setStitchSymbol(
   return { ...pattern, symbols };
 }
 
+export function setCrochetStitch(
+  pattern: CrochetPattern,
+  stitch: CrochetStitch,
+): CrochetPattern {
+  if (pattern.crochetStitch === stitch) return pattern;
+  return { ...pattern, crochetStitch: stitch };
+}
+
 export function getWrittenRows(pattern: CrochetPattern): WrittenRow[] {
   const rows: WrittenRow[] = [];
   for (let rowIndex = 0; rowIndex < pattern.height; rowIndex += 1) {
@@ -490,16 +521,37 @@ export function getWrittenRows(pattern: CrochetPattern): WrittenRow[] {
   return rows;
 }
 
-export function describeRow(row: WrittenRow, craft: Craft) {
+export function describeRow(
+  row: WrittenRow,
+  craft: Craft,
+  crochetStitch: CrochetStitch = "single",
+) {
+  const stitchName =
+    CROCHET_STITCHES.find((s) => s.id === crochetStitch)?.name ??
+    "Single crochet";
+
   const sections = row.runs.map((run) => {
     const count = `${run.stitches} ${run.stitches === 1 ? "stitch" : "stitches"}`;
     const yarn = `Color ${run.label}${run.yarnName ? ` (${run.yarnName})` : ""}`;
-    if (craft === "knitting") return `${row.side === "right side" ? "knit" : "purl"} ${count} in ${yarn}`;
-    return `make ${count === "1 stitch" ? "one single crochet stitch" : `${run.stitches} single crochet stitches`} in ${yarn}`;
+
+    if (craft === "knitting") {
+      return `${row.side === "right side" ? "knit" : "purl"} ${count} in ${yarn}`;
+    }
+
+    return run.stitches === 1
+      ? `make one ${stitchName.toLowerCase()} stitch in ${yarn}`
+      : `make ${run.stitches} ${stitchName.toLowerCase()} stitches in ${yarn}`;
   });
+
   const marks = row.marks.length
-    ? ` Marks: ${row.marks.map((mark) => `place a ${mark.name.toLowerCase()} over stitch ${mark.position} in Color ${mark.colorLabel}`).join("; ")}.`
+    ? ` Marks: ${row.marks
+        .map(
+          (mark) =>
+            `place a ${mark.name.toLowerCase()} over stitch ${mark.position} in Color ${mark.colorLabel}`,
+        )
+        .join("; ")}.`
     : "";
+
   return `Row ${row.row}, ${row.side}, from ${row.direction}: ${sections.join(", then ")}. Total: ${row.totalStitches} ${row.totalStitches === 1 ? "stitch" : "stitches"}.${marks}`;
 }
 
@@ -529,11 +581,24 @@ export function formatPatternText(pattern: CrochetPattern, craft: Craft, options
     options.mirrored ? "The chart has been mirrored left to right." : "",
     options.rotation ? `The source photo was rotated ${options.rotation} degrees clockwise before charting.` : "",
   ].filter(Boolean);
+  const crochetStitchOption = CROCHET_STITCHES.find(
+    (s) => s.id === pattern.crochetStitch,
+  );
+
+  const stitchKeyLines =
+    craft === "crochet" && crochetStitchOption
+      ? [`- ${crochetStitchOption.name} (${crochetStitchOption.abbreviation})`]
+      : [];
+
+  const stitchInstruction = crochetStitchOption
+    ? `Each square is one ${crochetStitchOption.name.toLowerCase()} stitch.`
+    : "Each square is one single crochet stitch.";
+
   const craftNotes = craft === "crochet"
     ? [
       "Work from the bottom of the chart to the top. Row 1 starts at the lower-right corner. Turn the work after every row.",
       "The right side means the front of your work; the wrong side means the back.",
-      "Each square is one single crochet stitch. To make one, insert the hook into the next stitch, wrap the yarn around the hook, pull up a loop, wrap the yarn again, and pull through both loops.",
+      stitchInstruction,
       "Each number tells you how many stitches in a row use one color. Change yarn at each color change. Carry unused yarn or cut it using the method you prefer.",
     ]
     : [
@@ -550,15 +615,17 @@ export function formatPatternText(pattern: CrochetPattern, craft: Craft, options
     "",
     "## Color key",
     colors,
+    ...(stitchKeyLines.length ? ["", "## Stitch key", ...stitchKeyLines] : []),
     ...(symbolLines ? ["", "## Extra stitch marks", ...symbolLines] : []),
     "",
     "## How to work this pattern",
     ...craftNotes,
     "",
     "## Row-by-row instructions",
-    ...getWrittenRows(pattern).map((row) => describeRow(row, craft)),
+    ...getWrittenRows(pattern).map((row) =>
+      describeRow(row, craft, pattern.crochetStitch),
+    ),
     "",
     "Swatch first. Yarn shades, lighting, and stitch tension can change the finished look.",
-    "",
   ].join("\n");
 }

@@ -2,12 +2,14 @@ import JSZip from "jszip";
 import { jsPDF } from "jspdf";
 import { canvasToBlob, createPatternCanvas } from "./pattern-renderer";
 import {
+  CROCHET_STITCHES,
   defaultGauge,
   describeRow,
   formatPatternText,
   STITCH_SYMBOLS,
   type Craft,
   type CrochetPattern,
+  type CrochetStitch,
   type StitchSymbol,
   type PatternOptions,
 } from "./pattern";
@@ -70,16 +72,95 @@ function pdfMark(document: jsPDF, symbol: StitchSymbol, x: number, y: number, wi
   else document.line(cx - half * 0.75, cy, cx + half * 0.75, cy);
 }
 
-function drawBaseSymbol(document: jsPDF, craft: Craft, x: number, y: number, width: number, height: number, color: [number, number, number]) {
+function pdfCrochetStitch(
+  document: jsPDF,
+  stitch: CrochetStitch,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: [number, number, number],
+) {
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const size = Math.min(width, height) * 0.62;
+  const half = size / 2;
+
+  document.setDrawColor(...color);
+  document.setFillColor(...color);
+  document.setLineWidth(Math.max(0.28, size * 0.08));
+
+  if (stitch === "single") {
+    document.line(
+      cx - half * 0.58,
+      cy - half * 0.58,
+      cx + half * 0.58,
+      cy + half * 0.58,
+    );
+    document.line(
+      cx + half * 0.58,
+      cy - half * 0.58,
+      cx - half * 0.58,
+      cy + half * 0.58,
+    );
+  } else {
+    const stemTop = cy - half * 0.8;
+    const stemBottom = cy + half * 0.8;
+    const barY = stemTop;
+    const barHalf = half * 0.65;
+
+    document.line(cx, stemTop, cx, stemBottom);
+    document.line(cx - barHalf, barY, cx + barHalf, barY);
+
+    const slashCount =
+      stitch === "halfDouble"
+        ? 1
+        : stitch === "double"
+          ? 2
+          : stitch === "treble"
+            ? 3
+            : 4;
+
+    const slashSpacing = (stemBottom - stemTop) / (slashCount + 1);
+    for (let i = 1; i <= slashCount; i++) {
+      const yPos = stemTop + slashSpacing * i;
+      const xOffset = half * 0.35;
+      document.line(
+        cx - xOffset,
+        yPos - xOffset,
+        cx + xOffset,
+        yPos + xOffset,
+      );
+    }
+  }
+}
+
+function drawBaseSymbol(
+  document: jsPDF,
+  craft: Craft,
+  crochetStitch: CrochetStitch,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: [number, number, number],
+) {
   if (craft === "crochet") {
-    pdfMark(document, "cross", x, y, width, height, color);
+    pdfCrochetStitch(document, crochetStitch, x, y, width, height, color);
     return;
   }
+
   document.setDrawColor(...color);
   document.setLineWidth(Math.max(0.24, Math.min(width, height) * 0.07));
   const markWidth = width * 0.24;
   const markHeight = height * 0.44;
-  document.rect(x + (width - markWidth) / 2, y + (height - markHeight) / 2, markWidth, markHeight, "S");
+  document.rect(
+    x + (width - markWidth) / 2,
+    y + (height - markHeight) / 2,
+    markWidth,
+    markHeight,
+    "S",
+  );
 }
 
 function makeGridPdf(pattern: CrochetPattern, craft: Craft, options: PatternOptions, view: "chart" | "diagram") {
@@ -150,7 +231,17 @@ function makeGridPdf(pattern: CrochetPattern, craft: Craft, options: PatternOpti
           document.rect(x, y, PDF_CELL_WIDTH, cellHeight, "F");
           const custom = pattern.symbols[gridYIndex]?.[column];
           if (custom) pdfMark(document, custom, x, y, PDF_CELL_WIDTH, cellHeight, inkFor(yarnColor.hex));
-          else if (view === "diagram") drawBaseSymbol(document, craft, x, y, PDF_CELL_WIDTH, cellHeight, inkFor(yarnColor.hex));
+          else if (view === "diagram")
+            drawBaseSymbol(
+              document,
+              craft,
+              pattern.crochetStitch,
+              x,
+              y,
+              PDF_CELL_WIDTH,
+              cellHeight,
+              inkFor(yarnColor.hex),
+            );
         }
       }
 
@@ -242,32 +333,99 @@ function drawColorKey(document: jsPDF, pattern: CrochetPattern, title: string) {
   });
 }
 
-function drawStitchKey(document: jsPDF, craft: Craft, pattern: CrochetPattern) {
+function drawStitchKey(
+  document: jsPDF,
+  craft: Craft,
+  pattern: CrochetPattern,
+) {
   document.addPage();
   const pageWidth = document.internal.pageSize.getWidth();
   const pageHeight = document.internal.pageSize.getHeight();
+
   document.setFont("helvetica", "bold");
   document.setFontSize(14);
   document.setTextColor(38, 55, 46);
   document.text("Stitch key", PAGE_MARGIN, 17);
-  document.setFont("helvetica", "normal");
-  document.setFontSize(9);
-  document.setTextColor(38, 52, 43);
-  const notes = craft === "crochet"
-    ? ["A cross is one single crochet stitch.", "Each square shows one stitch in its yarn color."]
-    : ["A small square means knit on the front side and purl on the back side.", "Each square shows one stitch in its yarn color."];
-  notes.forEach((note, index) => document.text(note, PAGE_MARGIN, 31 + index * 7));
-  const usedSymbols = [...new Set(pattern.symbols.flat().filter((symbol): symbol is StitchSymbol => Boolean(symbol)))];
+
+  let y = 31;
+
+  if (craft === "crochet") {
+    const stitchOption = CROCHET_STITCHES.find(
+      (s) => s.id === pattern.crochetStitch,
+    );
+
+    if (stitchOption) {
+      pdfCrochetStitch(
+        document,
+        pattern.crochetStitch,
+        PAGE_MARGIN,
+        y - 4,
+        10,
+        10,
+        [38, 52, 43],
+      );
+      document.setFont("helvetica", "normal");
+      document.setFontSize(9);
+      document.setTextColor(38, 52, 43);
+      document.text(
+        `${stitchOption.name} (${stitchOption.abbreviation})`,
+        PAGE_MARGIN + 14,
+        y + 2,
+      );
+      y += 12;
+    }
+
+    document.setFont("helvetica", "normal");
+    document.setFontSize(9);
+    document.setTextColor(38, 52, 43);
+    document.text(
+      "Each square shows one stitch in its yarn color.",
+      PAGE_MARGIN,
+      y,
+    );
+    y += 10;
+  } else {
+    document.setFont("helvetica", "normal");
+    document.setFontSize(9);
+    document.setTextColor(38, 52, 43);
+    const notes = [
+      "A small square means knit on the front side and purl on the back side.",
+      "Each square shows one stitch in its yarn color.",
+    ];
+    notes.forEach((note, index) => {
+      document.text(note, PAGE_MARGIN, y + index * 7);
+    });
+    y += notes.length * 7 + 4;
+  }
+
+  const usedSymbols = [
+    ...new Set(
+      pattern.symbols
+        .flat()
+        .filter((symbol): symbol is StitchSymbol => Boolean(symbol)),
+    ),
+  ];
+
   document.setFont("helvetica", "bold");
-  document.text("Extra marks", PAGE_MARGIN, 53);
+  document.text("Extra marks", PAGE_MARGIN, y);
+  y += 7;
+
   document.setFont("helvetica", "normal");
-  usedSymbols.forEach((symbol, index) => {
+  usedSymbols.forEach((symbol) => {
     const option = STITCH_SYMBOLS.find((item) => item.id === symbol);
-    if (option) document.text(`${option.name} mark`, PAGE_MARGIN, 61 + index * 6);
+    if (option) {
+      document.text(`${option.name} mark`, PAGE_MARGIN, y);
+      y += 6;
+    }
   });
-  if (61 + usedSymbols.length * 6 > pageHeight - 16) {
+
+  if (y > pageHeight - 16) {
     document.setFontSize(7);
-    document.text(`${usedSymbols.length} extra mark types used in this chart.`, PAGE_MARGIN, pageHeight - 10);
+    document.text(
+      `${usedSymbols.length} extra mark types used in this chart.`,
+      PAGE_MARGIN,
+      pageHeight - 10,
+    );
   }
 }
 

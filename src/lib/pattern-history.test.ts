@@ -9,6 +9,7 @@ function makePattern(value: number): CrochetPattern {
     grid: [[value]],
     palette: [{ label: "A", hex: "#000000", stitches: 1 }],
     symbols: [[null]],
+    crochetStitch: "single",
   };
 }
 

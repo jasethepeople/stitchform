@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import {
   analyzePattern,
+  CROCHET_STITCHES,
+  describeRow,
   formatPatternText,
   getChartDimensions,
   getWrittenRows,
   mirrorPattern,
   quantizeRgba,
   replacePatternColor,
+  setCrochetStitch,
   setStitchColor,
   setStitchSymbol,
   simplifySingleStitchRuns,
@@ -17,13 +20,19 @@ function makePattern(): CrochetPattern {
   return {
     width: 4,
     height: 2,
-    grid: [[0, 0, 1, 1], [2, 2, 2, 0]],
+    grid: [
+      [0, 0, 1, 1],
+      [2, 2, 2, 0],
+    ],
     palette: [
       { label: "A", hex: "#111111", stitches: 3 },
       { label: "B", hex: "#222222", stitches: 2 },
       { label: "C", hex: "#333333", stitches: 3 },
     ],
-    symbols: Array.from({ length: 2 }, () => Array.from({ length: 4 }, () => null)),
+    symbols: Array.from({ length: 2 }, () =>
+      Array.from({ length: 4 }, () => null),
+    ),
+    crochetStitch: "single",
   };
 }
 
@@ -120,6 +129,7 @@ describe("photo-to-pattern conversion", () => {
         { label: "B", hex: "#ffffff", stitches: 3 },
       ],
       symbols: Array.from({ length: 2 }, () => Array.from({ length: 4 }, () => null)),
+      crochetStitch: "single",
     };
     const simplified = simplifySingleStitchRuns(pattern);
     expect(analyzePattern(pattern)).toEqual({ colorChanges: 3, singleStitchRuns: 2, busiestRowChanges: 2 });
@@ -139,6 +149,7 @@ describe("photo-to-pattern conversion", () => {
         { label: "C", hex: "#555555", stitches: 4 },
       ],
       symbols: Array.from({ length: 2 }, () => Array.from({ length: 5 }, () => null)),
+      crochetStitch: "single",
     };
     const marked = setStitchSymbol(pattern, 2, 0, "dot");
     const before = analyzePattern(marked);
@@ -170,5 +181,32 @@ describe("photo-to-pattern conversion", () => {
     expect(knitting).toContain("knit 1 stitch in Color A");
     expect(knitting).toContain("purl 2 stitches in Color A");
     expect(knitting).toContain("18 stitches and 24 rows per 4 inches");
+  });
+});
+
+describe("crochet stitch support", () => {
+  test("setCrochetStitch returns a new pattern with the chosen stitch", () => {
+    const pattern = makePattern();
+    const next = setCrochetStitch(pattern, "double");
+    expect(next.crochetStitch).toBe("double");
+    expect(next).not.toBe(pattern);
+    expect(setCrochetStitch(next, "double")).toBe(next);
+  });
+
+  test("describeRow uses the crochet stitch name", () => {
+    const row = getWrittenRows(makePattern())[0];
+    const single = describeRow(row, "crochet", "single");
+    expect(single).toContain("single crochet");
+    const double = describeRow(row, "crochet", "double");
+    expect(double).toContain("double crochet");
+    expect(double).not.toContain("single crochet");
+  });
+
+  test("formatPatternText includes a stitch key for crochet", () => {
+    const pattern = setCrochetStitch(makePattern(), "halfDouble");
+    const text = formatPatternText(pattern, "crochet");
+    expect(text).toContain("## Stitch key");
+    expect(text).toContain("Half double crochet (hdc)");
+    expect(text).toContain("half double crochet stitch");
   });
 });

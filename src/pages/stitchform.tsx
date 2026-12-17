@@ -31,12 +31,15 @@ import CameraDialog from "@/components/camera-dialog";
 import ChartCanvas from "@/components/chart-canvas";
 import {
   analyzePattern,
+  CROCHET_STITCHES,
+  defaultGauge,
   describeRow,
   formatPatternText,
   getChartDimensions,
   getWrittenRows,
   mirrorPattern,
   replacePatternColor,
+  setCrochetStitch,
   setPaletteColor,
   setStitchColor,
   setStitchSymbol,
@@ -45,6 +48,7 @@ import {
   quantizeRgba,
   type Craft,
   type CrochetPattern,
+  type CrochetStitch,
   type StitchSymbol,
   type WrittenRow,
 } from "@/lib/pattern";
@@ -163,8 +167,12 @@ export default function Stitchform() {
   const [photoBrightness, setPhotoBrightness] = useState(0);
   const [photoContrast, setPhotoContrast] = useState(0);
   const [craft, setCraft] = useState<Craft>("crochet");
-  const [stitchesPerFourInches, setStitchesPerFourInches] = useState(18);
-  const [rowsPerFourInches, setRowsPerFourInches] = useState(24);
+  const [stitchesPerFourInches, setStitchesPerFourInches] = useState(
+    () => defaultGauge(craft).stitchesPerFourInches,
+  );
+  const [rowsPerFourInches, setRowsPerFourInches] = useState(
+    () => defaultGauge(craft).rowsPerFourInches,
+  );
   const [pattern, setPattern] = useState<CrochetPattern | null>(null);
   const [history, setHistory] = useState<PatternHistory>(createPatternHistory);
   const [view, setView] = useState<PatternView>("chart");
@@ -184,6 +192,12 @@ export default function Stitchform() {
   const [writtenRows, setWrittenRows] = useState<WrittenRow[]>([]);
   const galleryInput = useRef<HTMLInputElement>(null);
   const chosenByUser = useRef(false);
+
+  useEffect(() => {
+    const gauge = defaultGauge(craft);
+    setStitchesPerFourInches(gauge.stitchesPerFourInches);
+    setRowsPerFourInches(gauge.rowsPerFourInches);
+  }, [craft]);
 
   useEffect(() => {
     let cancelled = false;
@@ -328,7 +342,10 @@ export default function Stitchform() {
   const dimensions = imageSize
     ? getChartDimensions(imageSize.width, imageSize.height, stitchesWide, craft, stitchesPerFourInches, rowsPerFourInches, rotation)
     : null;
-  const chartCellAspect = craft === "knitting" ? Math.max(0.3, Math.min(2, stitchesPerFourInches / rowsPerFourInches)) : 1;
+  const chartCellAspect = Math.max(
+    0.3,
+    Math.min(2, stitchesPerFourInches / rowsPerFourInches),
+  );
   const maxZoom = pattern ? Math.max(4, Math.min(20, Math.floor(3600 / Math.max(pattern.width, pattern.height * chartCellAspect)))) : 20;
   const visibleZoom = Math.min(cellSize, maxZoom);
   const workload = pattern ? analyzePattern(pattern) : null;
@@ -578,21 +595,51 @@ export default function Stitchform() {
             <button type="button" className={craft === "knitting" ? "craft-option selected" : "craft-option"} aria-pressed={craft === "knitting"} onClick={() => setCraft("knitting")}>Knitting</button>
           </div>
 
+          {craft === "crochet" ? (
+            <div className="stitch-choice">
+              <label className="control-label" htmlFor="crochet-stitch">
+                <span>Crochet stitch</span>
+              </label>
+              <select
+                id="crochet-stitch"
+                className="stitch-select"
+                value={pattern?.crochetStitch ?? "single"}
+                onChange={(event) => {
+                  if (!pattern) return;
+                  commitPattern(
+                    setCrochetStitch(
+                      pattern,
+                      event.currentTarget.value as CrochetStitch,
+                    ),
+                  );
+                }}
+                disabled={!pattern || processing}
+              >
+                {CROCHET_STITCHES.map((stitch) => (
+                  <option key={stitch.id} value={stitch.id}>
+                    {stitch.name} ({stitch.abbreviation})
+                  </option>
+                ))}
+              </select>
+              <p className="helper-text">
+                The stitch diagram and written instructions will use this symbol.
+              </p>
+            </div>
+          ) : null}
+
           <label className="control-label" htmlFor="stitch-width"><span>Stitches across</span><strong className="value-pill">{stitchesWide}</strong></label>
           <input id="stitch-width" className="range-input" type="range" min="4" max={MAX_WIDTH} step="1" value={stitchesWide} onChange={(event) => setStitchesWide(Number(event.currentTarget.value))} />
           <div className="range-caption"><span>4</span><span>Up to 300 wide</span></div>
 
-          {craft === "knitting" ? (
-            <div className="gauge-controls">
-              <div className="control-label"><span>Knitting gauge</span><span className="gauge-unit">per 4 inches</span></div>
-              <div className="gauge-inputs">
-                <label><span>Stitches</span><input type="number" min="4" max="100" value={stitchesPerFourInches} onChange={(event) => setStitchesPerFourInches(Math.max(4, Math.min(100, Number(event.currentTarget.value) || 18)))} /></label>
-                <span className="gauge-by">×</span>
-                <label><span>Rows</span><input type="number" min="4" max="100" value={rowsPerFourInches} onChange={(event) => setRowsPerFourInches(Math.max(4, Math.min(100, Number(event.currentTarget.value) || 24)))} /></label>
-              </div>
-              <p className="helper-text">Default: 18 stitches × 24 rows. This makes the chart match the shape of knitted stitches.</p>
+          <div className="gauge-controls">
+            <div className="control-label"><span>{craft === "crochet" ? "Crochet gauge" : "Knitting gauge"}</span><span className="gauge-unit">per 4 inches</span></div>
+            <div className="gauge-inputs">
+              <label><span>Stitches</span><input id="gauge-stitches" type="number" min="4" max="100" value={stitchesPerFourInches} onChange={(event) => setStitchesPerFourInches(Math.max(4, Math.min(100, Number(event.currentTarget.value) || 16)))} /></label>
+              <span className="gauge-by">×</span>
+              <label><span>Rows</span><input id="gauge-rows" type="number" min="4" max="100" value={rowsPerFourInches} onChange={(event) => setRowsPerFourInches(Math.max(4, Math.min(100, Number(event.currentTarget.value) || 20)))} /></label>
             </div>
-          ) : null}
+            <p className="helper-text">{craft === "crochet" ? "Default: 16 stitches × 20 rows. Adjust to match your yarn and hook." : "Default: 18 stitches × 24 rows. This makes the chart match the shape of knitted stitches."}</p>
+          </div>
 
           <label className="control-label color-limit-label" htmlFor="color-limit"><span>Yarn colors</span><strong className="value-pill">Up to {colorLimit}</strong></label>
           <input id="color-limit" className="range-input" type="range" min="2" max={MAX_COLORS} step="1" value={colorLimit} onChange={(event) => setColorLimit(Number(event.currentTarget.value))} />
@@ -670,7 +717,7 @@ export default function Stitchform() {
                 {writtenRows.map((row) => (
                   <article className={row.row === currentRow ? "written-row current-written-row" : "written-row"} key={row.row}>
                     <div className="row-heading"><strong>Row {row.row}</strong><span>{row.side} · {row.direction} · {row.totalStitches} sts</span></div>
-                    <p className="written-sentence">{describeRow(row, craft)}</p>
+                    <p className="written-sentence">{describeRow(row, craft, pattern.crochetStitch)}</p>
                     <div className="run-list">
                       {row.runs.map((run, index) => <span className="run-chip" key={`${row.row}-${index}`}><span className="run-swatch" style={{ backgroundColor: run.hex }} />{run.stitches} in Color {run.label}</span>)}
                     </div>
